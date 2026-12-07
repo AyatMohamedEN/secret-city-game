@@ -1,5 +1,5 @@
 // ============================================================
-// Secret City Game — Main Logic (v6)
+// Secret City Game — Main Logic (v7)
 // ============================================================
 
 const $ = (id) => document.getElementById(id);
@@ -371,23 +371,21 @@ function updateTeacherUI(game) {
     const chat = game.chat || [];
     const lastMsg = chat[chat.length - 1];
     const hasPendingQuestion = lastMsg && lastMsg.type === 'question';
-    const qSelected = $('chat-question-select').value !== '';
-
+    
     if (hasPendingQuestion) {
       $('chat-question-select').disabled = true;
       $('btn-send-question').classList.add('hidden');
       $('btn-send-answer').classList.remove('hidden');
-      $('btn-send-answer').disabled = false;
-    } else if (round.questionActive || qSelected) {
-      $('chat-question-select').disabled = true;
-      $('btn-send-question').classList.remove('hidden');
-      $('btn-send-question').disabled = false;
-      $('btn-send-answer').classList.add('hidden');
     } else {
       $('chat-question-select').disabled = false;
-      $('btn-send-question').classList.add('hidden');
       $('btn-send-answer').classList.add('hidden');
-      $('chat-timer-display').textContent = '--s';
+      
+      // لو مفيش تايمر شغال، الزرار يبقى مقفول إلا لو اختار
+      if (!round.questionActive) {
+        $('btn-send-question').classList.remove('hidden');
+        $('btn-send-question').disabled = $('chat-question-select').value === '';
+        $('chat-timer-display').textContent = '--s';
+      }
     }
   }
   // ---------------------------
@@ -625,7 +623,8 @@ function startNewRound() {
     lastSeenChatIndex = 0;
     $('chat-question-select').value = '';
     $('chat-question-select').disabled = false;
-    $('btn-send-question').classList.add('hidden');
+    $('btn-send-question').classList.remove('hidden');
+    $('btn-send-question').disabled = true;
     $('btn-send-answer').classList.add('hidden');
     updateChatBadge([]);
     unlockSmartButton();
@@ -702,65 +701,82 @@ function renderChat(game) {
   updateChatBadge(chat);
 }
 
-// يبدأ المؤقت بمجرد اختيار السؤال
-$('chat-question-select').onchange = (e) => {
-  if (e.target.value) {
+// المؤقت يبدأ بمجرد ما يدوس على القائمة المنسدلة (onmousedown)
+$('chat-question-select').onmousedown = () => {
+  if (!liveGameState?.currentRound?.questionActive) {
     startQuestion();
   }
 };
 
+// إظهار الزرار بمجرد اختيار السؤال
+$('chat-question-select').onchange = (e) => {
+  const q = e.target.value;
+  if (q) {
+    $('btn-send-question').disabled = false;
+  } else {
+    $('btn-send-question').disabled = true;
+  }
+};
+
+// دالة بدء المؤقت
 function startQuestion() {
   gameRef.once('value').then(snap => {
     const game = snap.val();
     const round = game.currentRound;
-    if (!round) return;
-    if (round.phase === 'ended' || round.questionActive) return;
-    if ((round.questionsAsked || 0) >= (round.maxQuestions || 8)) {
-      return alert('Max questions reached — visitor must guess now');
-    }
+    if (!round || round.phase === 'ended') return;
+    if (round.questionActive) return;
+
     const duration = round.questionTime || 10;
     const startAt = Date.now();
+    
     gameRef.child('currentRound').update({
       questionActive: true,
       questionStartedAt: startAt,
       questionEndsAt: startAt + duration * 1000,
       questionExpired: false
-    }).then(() => {
-      showToast('⏱ Timer started!', 'info', 'info');
+    });
+    showToast('⏱ Timer started!', 'info', 'info');
+  });
+}
+
+// دالة إنهاء المؤقت
+function finalizeQuestion() {
+  return gameRef.child('currentRound').once('value').then(snap => {
+    const round = snap.val();
+    if (!round || !round.questionActive) return Promise.resolve();
+    
+    const elapsed = round.questionStartedAt
+      ? Math.round((Date.now() - round.questionStartedAt) / 1000)
+      : (round.questionTime || 10);
+      
+    return gameRef.child('currentRound').update({
+      questionActive: false,
+      questionExpired: true,
+      questionStartedAt: 0,
+      questionEndsAt: 0,
+      totalQuestionTime: (round.totalQuestionTime || 0) + elapsed,
+      questionsAsked: (round.questionsAsked || 0) + 1
     });
   });
 }
 
-function finalizeQuestion() {
-  return gameRef.child('currentRound').transaction(round => {
-    if (!round) return;
-    if (!round.questionActive) return;
-    const elapsed = round.questionStartedAt
-      ? Math.round((Date.now() - round.questionStartedAt) / 1000)
-      : (round.questionTime || 10);
-    round.questionActive = false;
-    round.questionExpired = true;
-    round.questionStartedAt = 0;
-    round.questionEndsAt = 0;
-    round.totalQuestionTime = (round.totalQuestionTime || 0) + elapsed;
-    round.questionsAsked = (round.questionsAsked || 0) + 1;
-    return round;
-  });
-}
-
-// إرسال السؤال (بينهي الوقت وبيسجل السؤال فقط)
+// إرسال السؤال (بينهي الوقت فوراً ويسجل السؤال)
 $('btn-send-question').onclick = () => {
   if (!teacherGameCode) return;
   const q = $('chat-question-select').value;
-  if (!q) return alert('Choose a question');
+  if (!q) return alert('Choose a question first');
+  
   const game = liveGameState;
   const round = game.currentRound;
   if (!round) return alert('Start a round first');
   const players = game.players || {};
   const detectiveName = players[round.detective]?.name || 'Visitor';
 
-  const btn = $('btn-send-question');
-  btn.disabled = true;
+  $('chat-question-select').disabled = true;
+  $('btn-send-question').disabled = true;
+  $('btn-send-question').classList.add('hidden');
+  $('btn-send-answer').classList.remove('hidden');
+  $('btn-send-answer').disabled = false;
 
   finalizeQuestion().then(() => {
     return gameRef.child('chat').transaction(chat => {
@@ -774,17 +790,11 @@ $('btn-send-question').onclick = () => {
       return chat;
     });
   }).then(() => {
-    $('chat-question-select').disabled = true;
-    $('btn-send-question').classList.add('hidden');
-    $('btn-send-answer').classList.remove('hidden');
-    $('btn-send-answer').disabled = false;
-    showToast('📤 Question sent!', 'success', 'success');
-  }).catch(() => {
-    btn.disabled = false;
+    showToast('⏹️ Time ended & Question sent!', 'success', 'success');
   });
 };
 
-// إرسال الإجابة بعد تجهيزها
+// إرسال الإجابة
 $('btn-send-answer').onclick = () => {
   if (!teacherGameCode) return;
   const game = liveGameState;
@@ -801,13 +811,16 @@ $('btn-send-answer').onclick = () => {
       break;
     }
   }
-  if (!lastQuestion) return alert('No question found to answer.');
 
   const cityNum = round.secretRoom;
   const answer = QUESTION_ANSWERS[lastQuestion]?.[cityNum] || '?';
 
-  const btn = $('btn-send-answer');
-  btn.disabled = true;
+  $('btn-send-answer').disabled = true;
+  $('btn-send-answer').classList.add('hidden');
+  $('btn-send-question').classList.remove('hidden');
+  $('chat-question-select').value = '';
+  $('chat-question-select').disabled = false;
+  $('chat-timer-display').textContent = '--s';
 
   gameRef.child('chat').transaction(chat => {
     if (!chat) chat = [];
@@ -819,14 +832,7 @@ $('btn-send-answer').onclick = () => {
     });
     return chat;
   }).then(() => {
-    $('chat-question-select').value = '';
-    $('chat-question-select').disabled = false;
-    $('btn-send-answer').classList.add('hidden');
-    $('btn-send-question').classList.remove('hidden');
-    $('btn-send-question').disabled = true;
     showToast('📤 Answer sent!', 'success', 'success');
-  }).catch(() => {
-    btn.disabled = false;
   });
 };
 
@@ -1113,7 +1119,8 @@ function endPhase(game, round, message) {
       lastSeenChatIndex = 0;
       $('chat-question-select').value = '';
       $('chat-question-select').disabled = false;
-      $('btn-send-question').classList.add('hidden');
+      $('btn-send-question').classList.remove('hidden');
+      $('btn-send-question').disabled = true;
       $('btn-send-answer').classList.add('hidden');
       updateChatBadge([]);
       showStudentResult(true, message + ' Phase 2 starting — roles swapped!');

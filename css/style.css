@@ -189,6 +189,7 @@ h1, h2, h3 { margin-bottom: 16px; color: #1a252f; font-weight: 800; }
   width: 100%; height: 110px;
   object-fit: cover; border-radius: 12px; cursor: zoom-in; display: block;
 }
+.secret-img-wrap img { max-width: 100%; height: auto; border-radius: 12px; cursor: zoom-in; display: block; }
 .zoom-btn {
   position: absolute; top: 6px; left: 6px;
   background: rgba(255,255,255,0.9); color: #2c3e50;

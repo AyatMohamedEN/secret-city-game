@@ -18,12 +18,12 @@ function generateCode() {
 // ANSWER TABLE
 // ============================================================
 const QUESTION_ANSWERS = {
-  "Is there a hotel?":   { 1: "Yes, there is.",    2: "Yes, there is.",    3: "No, there isn't.",  4: "Yes, there is.",    5: "No, there isn't.",  6: "No, there isn't."  },
+  "Is there a hotel?": { 1: "No, there isn't.", 2: "Yes, there is.", 3: "No, there isn't.", 4: "Yes, there is.", 5: "Yes, there is.", 6: "No, there isn't." },
   "Is there a bakery?":  { 1: "Yes, there is.",    2: "No, there isn't.",  3: "Yes, there is.",    4: "No, there isn't.",  5: "Yes, there is.",    6: "No, there isn't."  },
-  "Is there a school?":  { 1: "No, there isn't.",  2: "Yes, there is.",    3: "Yes, there is.",    4: "No, there isn't.",  5: "No, there isn't.",  6: "Yes, there is."     },
-  "Are there pyramids?": { 1: "No, there aren't.", 2: "No, there aren't.", 3: "Yes, there are.",   4: "Yes, there are.",   5: "No, there aren't.", 6: "Yes, there are."    },
+  "Is there a school?": { 1: "No, there isn't.", 2: "No, there isn't.", 3: "Yes, there is.", 4: "Yes, there is.", 5: "No, there isn't.", 6: "Yes, there is." },
+  "Are there pyramids?": { 1: "No, there aren't.", 2: "Yes, there are.", 3: "Yes, there are.", 4: "No, there aren't.", 5: "No, there aren't.", 6: "Yes, there are." },
   "Are there people?":   { 1: "Yes, there are.",   2: "No, there aren't.", 3: "No, there aren't.", 4: "No, there aren't.", 5: "Yes, there are.",   6: "Yes, there are."    },
-  "Are there flowers?":  { 1: "No, there aren't.", 2: "Yes, there are.",   3: "No, there aren't.", 4: "Yes, there are.",   5: "Yes, there are.",   6: "No, there aren't."  }
+  "Are there flowers?": { 1: "Yes, there are.", 2: "Yes, there are.", 3: "No, there aren't.", 4: "Yes, there are.", 5: "Yes, there are.", 6: "No, there aren't." }
 };
 
 // ============================================================
@@ -136,14 +136,11 @@ $('btn-student-join').onclick = () => {
     myName = name;
     myCode = code;
     currentRole = 'student';
-    const playerId = name.toLowerCase().replace(/[^a-z0-9]/g, '_');
-    gameRef.child('players/' + playerId).set({
-      id: playerId,
-      name: name,
-      joinedAt: Date.now(),
-      playedDetective: false,
-      playedKeeper: false
-    });
+    const pidKey = 'pid_' + code;
+    const playerId = sessionStorage.getItem(pidKey) ||
+      ('p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8));
+    sessionStorage.setItem(pidKey, playerId);
+    gameRef.child('players/' + playerId).update({ id: playerId, name: name, joinedAt: Date.now() });
     sessionStorage.setItem('playerId', playerId);
     showScreen('screen-student');
     $('student-name-display').textContent = name;
@@ -158,19 +155,19 @@ $('btn-student-join').onclick = () => {
 // TEACHER
 // ============================================================
 function initTeacherScreen() {
-  // افصل أي listener قديم
   if (listenerRef) { listenerRef.off(); listenerRef = null; }
-
-  // احذف كل الألعاب القديمة للمعلم ده ثم أنشئ لعبة جديدة
-  db.ref('games').orderByChild('teacher').equalTo(myName).once('value').then(snap => {
-    const games = snap.val();
-    if (games) {
-      Object.keys(games).forEach(c => {
-        db.ref('games/' + c).remove();
-      });
-    }
-    createNewGame();
-  });
+  const savedCode = localStorage.getItem('teacherGameCode');
+  const savedName = localStorage.getItem('teacherName');
+  if (savedCode && savedName === myName) {
+    db.ref('games/' + savedCode).once('value').then(snap => {
+      if (snap.exists()) {
+        teacherGameCode = savedCode;
+        gameRef = db.ref('games/' + savedCode);
+        renderTeacherGame();
+        showToast('Resumed your game - code ' + savedCode, 'info', 'info');
+      } else { createNewGame(); }
+    }).catch(() => createNewGame());
+  } else { createNewGame(); }
 }
 
 function createNewGame() {
@@ -191,6 +188,8 @@ function createNewGame() {
     chat: [],
     settings: { questionTime: 10, maxQuestions: 8 }
   }).then(() => {
+    localStorage.setItem('teacherGameCode', code);
+    localStorage.setItem('teacherName', myName);
     renderTeacherGame();
     showToast('🎉 New game created!', 'success', 'success');
   });
@@ -225,15 +224,9 @@ $('settings-modal').onclick = (e) => {
 $('btn-new-game').onclick = () => {
   if (!confirm('Create a new game? The current one will be deleted.')) return;
   if (listenerRef) { listenerRef.off(); listenerRef = null; }
-  db.ref('games').orderByChild('teacher').equalTo(myName).once('value').then(snap => {
-    const games = snap.val();
-    if (games) {
-      Object.keys(games).forEach(c => {
-        db.ref('games/' + c).remove();
-      });
-    }
-    createNewGame();
-  });
+  const oldCode = teacherGameCode;
+  const startFresh = () => { teacherGameCode = null; gameRef = null; localStorage.removeItem('teacherGameCode'); createNewGame(); };
+  if (oldCode) db.ref('games/' + oldCode).remove().then(startFresh).catch(startFresh); else startFresh();
 };
 
 // Copy code button
@@ -280,6 +273,8 @@ $('btn-close-game').onclick = () => {
   db.ref('games/' + codeToDelete).remove().then(() => {
     gameRef = null;
     teacherGameCode = null;
+    localStorage.removeItem('teacherGameCode');
+    localStorage.removeItem('teacherName');
     liveGameState = null;
     lastChatHash = '';
     lastLeaderboardHash = '';
@@ -557,6 +552,7 @@ $('btn-smart-action').onclick = () => {
     startQuestion();
   }).catch(() => unlockSmartButton());
 };
+
 function startNewRound() {
   gameRef.once('value').then(snap => {
     const game = snap.val();
@@ -566,6 +562,7 @@ function startNewRound() {
     const available = playersArr.filter(p => !(p.playedDetective && p.playedKeeper));
     if (available.length < 2) {
       alert('Need at least 2 players who haven\'t played both roles yet');
+      unlockSmartButton();
       return;
     }
     const shuffled = available.sort(() => Math.random() - 0.5);
@@ -616,9 +613,10 @@ function startQuestion() {
   gameRef.once('value').then(snap => {
     const game = snap.val();
     const round = game.currentRound;
-    if (!round) return alert('Start a round first');
-    if (round.phase === 'ended') return alert('Phase ended. Start a new phase.');
+    if (!round) { unlockSmartButton(); return alert('Start a round first'); }
+    if (round.phase === 'ended') { unlockSmartButton(); return alert('Phase ended. Start a new phase.'); }
     if ((round.questionsAsked || 0) >= (round.maxQuestions || 8)) {
+      unlockSmartButton();
       return alert('Max questions reached — visitor must guess now');
     }
     const duration = round.questionTime || 10;
@@ -659,6 +657,7 @@ function finalizeQuestion() {
     return round;
   });
 }
+
 // ============================================================
 // CHAT (Popup)
 // ============================================================

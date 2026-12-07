@@ -1,5 +1,5 @@
 // ============================================================
-// Secret City Game — Main Logic (v7)
+// Secret City Game — Main Logic (v8)
 // ============================================================
 
 const $ = (id) => document.getElementById(id);
@@ -380,7 +380,6 @@ function updateTeacherUI(game) {
       $('chat-question-select').disabled = false;
       $('btn-send-answer').classList.add('hidden');
       
-      // لو مفيش تايمر شغال، الزرار يبقى مقفول إلا لو اختار
       if (!round.questionActive) {
         $('btn-send-question').classList.remove('hidden');
         $('btn-send-question').disabled = $('chat-question-select').value === '';
@@ -701,17 +700,21 @@ function renderChat(game) {
   updateChatBadge(chat);
 }
 
-// المؤقت يبدأ بمجرد ما يدوس على القائمة المنسدلة (onmousedown)
+// المؤقت يبدأ بمجرد ما يفتح القائمة
 $('chat-question-select').onmousedown = () => {
   if (!liveGameState?.currentRound?.questionActive) {
     startQuestion();
   }
 };
 
-// إظهار الزرار بمجرد اختيار السؤال
+// بمجرد اختيار السؤال، الوقت يقف فوراً والزرار يتفعل
 $('chat-question-select').onchange = (e) => {
   const q = e.target.value;
   if (q) {
+    // 1. إيقاف الوقت
+    finalizeQuestion();
+    
+    // 2. تفعيل الزرار عشان يبعت
     $('btn-send-question').disabled = false;
   } else {
     $('btn-send-question').disabled = true;
@@ -724,7 +727,7 @@ function startQuestion() {
     const game = snap.val();
     const round = game.currentRound;
     if (!round || round.phase === 'ended') return;
-    if (round.questionActive) return;
+    if (round.questionActive) return; // لو شغال متعملهوش تاني
 
     const duration = round.questionTime || 10;
     const startAt = Date.now();
@@ -760,7 +763,7 @@ function finalizeQuestion() {
   });
 }
 
-// إرسال السؤال (بينهي الوقت فوراً ويسجل السؤال)
+// إرسال السؤال (بيسجل السؤال بس، عشان الوقت اتقفل خلاص في onchange)
 $('btn-send-question').onclick = () => {
   if (!teacherGameCode) return;
   const q = $('chat-question-select').value;
@@ -772,25 +775,25 @@ $('btn-send-question').onclick = () => {
   const players = game.players || {};
   const detectiveName = players[round.detective]?.name || 'Visitor';
 
+  // تحديث الواجهة
   $('chat-question-select').disabled = true;
   $('btn-send-question').disabled = true;
   $('btn-send-question').classList.add('hidden');
   $('btn-send-answer').classList.remove('hidden');
   $('btn-send-answer').disabled = false;
 
-  finalizeQuestion().then(() => {
-    return gameRef.child('chat').transaction(chat => {
-      if (!chat) chat = [];
-      chat.push({
-        type: 'question',
-        text: q,
-        authorName: detectiveName,
-        timestamp: Date.now()
-      });
-      return chat;
+  // إرسال السؤال للشات
+  gameRef.child('chat').transaction(chat => {
+    if (!chat) chat = [];
+    chat.push({
+      type: 'question',
+      text: q,
+      authorName: detectiveName,
+      timestamp: Date.now()
     });
+    return chat;
   }).then(() => {
-    showToast('⏹️ Time ended & Question sent!', 'success', 'success');
+    showToast('📤 Question sent!', 'success', 'success');
   });
 };
 

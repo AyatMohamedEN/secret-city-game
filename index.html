@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Secret City Game</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+  <!-- Login -->
+  <div id="screen-login" class="screen active">
+    <div class="card">
+      <h1>🏙️ Secret City Game</h1>
+      <p class="subtitle">Can the Visitor find the Secret City?</p>
+      <div class="role-buttons">
+        <button id="btn-role-teacher" class="btn btn-secondary">👨‍🏫 I'm a Teacher</button>
+        <button id="btn-role-student" class="btn btn-secondary">🎓 I'm a Student</button>
+      </div>
+      <div id="form-teacher" class="form hidden">
+        <label>Teacher Name</label>
+        <input type="text" id="teacher-name" placeholder="Enter your name">
+        <button id="btn-teacher-login" class="btn btn-primary">Enter as Teacher</button>
+      </div>
+      <div id="form-student" class="form hidden">
+        <label>Your Name</label>
+        <input type="text" id="student-name" placeholder="Enter your name">
+        <label>Game Code</label>
+        <input type="text" id="game-code" placeholder="Enter code from teacher" maxlength="6" inputmode="numeric" pattern="[0-9]*">
+        <button id="btn-student-join" class="btn btn-primary">Join Game</button>
+        <p id="login-error" class="error hidden"></p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Teacher -->
+  <div id="screen-teacher" class="screen">
+    <header class="topbar">
+      <h2>👨‍🏫 Teacher</h2>
+      <div class="teacher-nav">
+        <button class="nav-btn active" data-view="dashboard">📊 Dashboard</button>
+        <button class="nav-btn" data-view="visitor">🔍 Visitor</button>
+        <button class="nav-btn" data-view="guide">🤫 Guide</button>
+        <button class="nav-btn" data-view="waiting">⏳ Waiting</button>
+        <button class="nav-btn" data-view="leaderboard">🏆 Leaderboard</button>
+      </div>
+      <div class="topbar-actions">
+        <button id="btn-settings" class="btn btn-small btn-icon" title="Settings">⚙️</button>
+        <button id="btn-close-game" class="btn btn-small btn-danger hidden">🚪 End Game</button>
+        <button id="btn-new-game" class="btn btn-small">➕ New Game</button>
+      </div>
+    </header>
+
+    <!-- Settings Modal -->
+    <div id="settings-modal" class="modal-overlay hidden">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h2>⚙️ Game Settings</h2>
+          <button id="btn-close-settings" class="btn-close">✕</button>
+        </div>
+        <div class="settings-row">
+          <label>Question Time (seconds):
+            <input type="number" id="setting-time" min="5" max="300" value="10">
+          </label>
+          <label>Max Questions:
+            <input type="number" id="setting-maxq" min="1" max="50" value="8">
+          </label>
+        </div>
+        <button id="btn-save-settings" class="btn btn-primary" style="margin-top:16px;">💾 Save Settings</button>
+      </div>
+    </div>
+
+    <div id="teacher-no-game" class="card">
+      <p>No active game. Click "New Game" to create one.</p>
+    </div>
+
+    <div id="teacher-game" class="hidden">
+      <div id="teacher-view-dashboard" class="teacher-view">
+        <div class="card code-card">
+          <p>Game Code — share with students:</p>
+          <div class="code-display-row">
+            <div id="game-code-display" class="big-code">------</div>
+            <button id="btn-copy-code" class="btn btn-small btn-copy" title="Copy code">📋</button>
+          </div>
+          <p id="player-count">Players: 0</p>
+        </div>
+
+        <div class="card">
+          <h3>Current Round</h3>
+          <div id="round-info">Waiting for players...</div>
+          <div class="controls">
+            <button id="btn-smart-action" class="btn btn-primary" style="font-size:18px;padding:14px 24px;">▶ Start Round</button>
+          </div>
+          <div class="stats">
+            <div>⏱ Timer: <span id="teacher-timer">--</span>s</div>
+            <div>❓ Questions: <span id="teacher-question-count">0 / 0</span></div>
+          </div>
+        </div>
+
+        <div class="card secret-card">
+          <h3>🤫 Secret City</h3>
+          <div id="teacher-secret-img-wrap" class="secret-img-wrap">
+            <img id="teacher-secret-img" src="" alt="Secret City" style="display:none;">
+            <span id="teacher-secret-zoom" class="zoom-btn" style="display:none;">🔍</span>
+            <div id="teacher-secret-placeholder" class="secret-room">—</div>
+          </div>
+        </div>
+      </div>
+
+      <div id="teacher-view-visitor" class="teacher-view hidden">
+        <div class="card">
+          <h3>🔍 Visitor View — <span id="teacher-det-name">?</span></h3>
+          <p>This shows what the Visitor sees &amp; marks in real time.</p>
+          <div id="teacher-detective-rooms" class="rooms-grid"></div>
+        </div>
+        <div class="card">
+          <h3>Visitor's Final Guess</h3>
+          <div id="teacher-det-guess">—</div>
+        </div>
+      </div>
+
+      <div id="teacher-view-guide" class="teacher-view hidden">
+        <div class="card secret-card">
+          <h3>🤫 Guide View — <span id="teacher-keeper-name">?</span></h3>
+          <p>This is the Guide's secret city.</p>
+          <div class="secret-img-wrap">
+            <img id="teacher-keeper-img" src="" alt="Secret City" style="display:none;">
+            <span id="teacher-keeper-zoom" class="zoom-btn" style="display:none;">🔍</span>
+            <div id="teacher-keeper-placeholder" class="secret-room">—</div>
+          </div>
+        </div>
+      </div>
+
+      <div id="teacher-view-waiting" class="teacher-view hidden">
+        <div class="card">
+          <h3>⏳ Waiting Room</h3>
+          <ul id="teacher-waiting-full" class="waiting-full">
+            <li>No players yet</li>
+          </ul>
+        </div>
+      </div>
+
+      <div id="teacher-view-leaderboard" class="teacher-view hidden">
+        <div class="card">
+          <h1>🏆 Leaderboard</h1>
+          <table id="leaderboard-table">
+            <thead><tr><th>Rank</th><th>Name</th><th>Questions</th><th>Time (s)</th><th>Status</th></tr></thead>
+            <tbody id="leaderboard-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Student -->
+  <div id="screen-student" class="screen">
+    <header class="topbar">
+      <h2>🎓 Student</h2>
+      <span id="student-name-display"></span>
+    </header>
+    <div id="student-statusbar" class="statusbar hidden">
+      <span>⏱ <span id="student-timer">--</span>s</span>
+      <span>❓ <span id="student-question-count">0 / 0</span></span>
+      <span id="student-playing-names">—</span>
+    </div>
+
+    <div id="student-waiting" class="card">
+      <p>⏳ Waiting for the round to start...</p>
+      <p id="waiting-players"></p>
+      <div id="waiting-spectator-area" class="hidden">
+        <h3>👀 Live Game — Spectating</h3>
+        <p>Visitor: <span id="spect-detective-2">?</span> | Guide: <span id="spect-keeper-2">?</span></p>
+        <div id="waiting-detective-rooms" class="rooms-grid"></div>
+        <p><b>Visitor's guess:</b> <span id="waiting-det-guess">—</span></p>
+      </div>
+    </div>
+
+    <div id="student-game" class="hidden">
+      <div class="card">
+        <h3 id="student-role-title">Your Role</h3>
+        <p id="student-role-desc"></p>
+      </div>
+
+      <div id="detective-area" class="hidden">
+        <div class="card">
+          <h3>🔍 Cities — click ❌ to eliminate, ✅ to mark your guess</h3>
+          <div id="rooms-grid" class="rooms-grid"></div>
+        </div>
+        <div class="card">
+          <h3>Final Guess</h3>
+          <p>Mark exactly <b>one</b> city with ✅, then confirm.</p>
+          <button id="btn-confirm-guess" class="btn btn-primary">Confirm Guess</button>
+        </div>
+      </div>
+
+      <div id="keeper-area" class="hidden">
+        <div class="card secret-card">
+          <h3>🤫 Your Secret City</h3>
+          <div id="keeper-secret-img-wrap" class="secret-img-wrap">
+            <img id="keeper-secret-img" src="" alt="Secret City" style="display:none;">
+            <span id="keeper-secret-zoom" class="zoom-btn" style="display:none;">🔍</span>
+            <div id="keeper-secret-placeholder" class="secret-room">?</div>
+          </div>
+        </div>
+      </div>
+
+      <div id="spectator-area" class="hidden">
+        <div class="card">
+          <h3>👀 Spectating — Visitor: <span id="spect-detective">?</span> vs Guide: <span id="spect-keeper">?</span></h3>
+          <p>You can see the Visitor's marks and guesses live.</p>
+          <div id="spectator-rooms-grid" class="rooms-grid"></div>
+          <p><b>Visitor's guess:</b> <span id="spect-guess">—</span></p>
+        </div>
+      </div>
+    </div>
+
+    <div id="student-result" class="hidden card">
+      <h3 id="result-title"></h3>
+      <p id="result-text"></p>
+    </div>
+  </div>
+
+  <!-- Leaderboard standalone -->
+  <div id="screen-leaderboard" class="screen">
+    <div class="card">
+      <h1>🏆 Final Leaderboard</h1>
+      <table id="leaderboard-table-2">
+        <thead><tr><th>Rank</th><th>Name</th><th>Questions</th><th>Time (s)</th><th>Status</th></tr></thead>
+        <tbody id="leaderboard-body-2"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Lightbox -->
+  <div id="lightbox" class="lightbox hidden">
+    <span id="lightbox-close" class="lightbox-close">✕</span>
+    <img id="lightbox-img" src="" alt="City">
+  </div>
+
+  <!-- Toast container -->
+  <div id="toast-container"></div>
+
+  <!-- Floating Chat Button -->
+  <button id="chat-fab" class="chat-fab hidden">
+    💬
+    <span id="chat-badge" class="chat-badge hidden">0</span>
+  </button>
+
+  <!-- Chat Popup Window -->
+  <div id="chat-popup" class="chat-popup hidden">
+    <div class="chat-header">
+      <span>💬 Clues Chat</span>
+      <button id="chat-close" class="chat-close-btn">✕</button>
+    </div>
+    <div id="chat-messages" class="chat-messages"></div>
+    <div id="chat-teacher-controls" class="chat-teacher-controls hidden">
+      <div id="chat-step-question">
+        <label>Ask a question (as Visitor):
+          <select id="chat-question-select">
+            <option value="">— Choose a question —</option>
+            <option value="Is there a hotel?">Is there a hotel?</option>
+            <option value="Is there a bakery?">Is there a bakery?</option>
+            <option value="Is there a school?">Is there a school?</option>
+            <option value="Are there pyramids?">Are there pyramids?</option>
+            <option value="Are there people?">Are there people?</option>
+            <option value="Are there flowers?">Are there flowers?</option>
+          </select>
+        </label>
+        <button id="btn-send-question" class="btn btn-primary btn-small">📤 Send Question</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-database-compat.js"></script>
+  <script src="js/firebase-config.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

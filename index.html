@@ -266,7 +266,11 @@
             <option value="Are there flowers?">Are there flowers?</option>
           </select>
         </label>
-        <button id="btn-send-question" class="btn btn-primary btn-small">📤 Send Question</button>
+        <div style="display: flex; gap: 10px; align-items: center; margin-top: 10px;">
+          <span id="chat-timer-display" style="font-weight: 900; color: #ff6b6b; font-size: 18px; min-width: 40px;">--s</span>
+          <button id="btn-send-question" class="btn btn-primary btn-small" disabled>📤 Send Question</button>
+          <button id="btn-send-answer" class="btn btn-primary btn-small hidden">📤 Send Answer</button>
+        </div>
       </div>
     </div>
   </div>

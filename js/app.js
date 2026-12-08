@@ -1193,11 +1193,11 @@ function openLightbox(src) {
   $('lightbox-img').src = src;
   $('lightbox').classList.remove('hidden');
 }
-$('lightbox-close').onclick = () => $('lightbox').classList.add('hidden');
-$('lightbox').onclick = (e) => {
-  if (e.target.id === 'lightbox') $('lightbox').classList.add('hidden');
-};
 
+// إغلاق الصورة المكبرة عند الضغط في أي مكان في الشاشة
+$('lightbox').onclick = () => {
+  $('lightbox').classList.add('hidden');
+};
 // ============================================================
 // LEADERBOARD
 // ============================================================

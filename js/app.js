@@ -1,5 +1,5 @@
 // ============================================================
-// Secret City Game — Main Logic (v8)
+// Secret City Game — Main Logic (v9)
 // ============================================================
 
 const $ = (id) => document.getElementById(id);
@@ -99,6 +99,9 @@ let lastStudentRoundHash = '';
 
 // === Chat unread tracking ===
 let lastSeenChatIndex = 0;
+
+// === Bot tracking ===
+let botGuessTimeout = null;
 
 // ============================================================
 // LOGIN
@@ -469,6 +472,7 @@ function updateTeacherUI(game) {
 
   updateSmartButton();
   checkForEvents(game);
+  checkBotGuess(game);
   updateCountdown();
 }
 
@@ -577,11 +581,9 @@ function startNewRound() {
       ? Object.entries(game.players).map(([id, p]) => ({ id, ...p }))
       : [];
     
-    // فلترة اللاعبين اللي لسه ما لعبوش الدورين
     const available = playersArr.filter(p => !(p.playedDetective && p.playedKeeper));
     let shuffled = available.sort(() => Math.random() - 0.5);
     
-    // لو العدد فردي، هنضيف البوت عشان يكمل
     let p1 = shuffled[0];
     let p2 = shuffled[1];
     
@@ -624,7 +626,6 @@ function startNewRound() {
     gameRef.child('players/' + detective.id + '/playedDetective').set(true);
     gameRef.child('players/' + keeper.id + '/playedKeeper').set(true);
     
-    // لو البوت هو اللي بيلعب، نضيفه في قاعدة البيانات عشان يظهر في الشات
     if (detective.id === 'bot_player') {
       gameRef.child('players/bot_player').set({ id: 'bot_player', name: '🤖 Bot', playedDetective: true, playedKeeper: false });
     }
@@ -644,6 +645,7 @@ function startNewRound() {
     $('btn-send-question').disabled = true;
     $('btn-send-answer').classList.add('hidden');
     updateChatBadge([]);
+    if (botGuessTimeout) { clearTimeout(botGuessTimeout); botGuessTimeout = null; }
     unlockSmartButton();
     showToast('🎮 New round started!', 'success', 'success');
   }).catch(() => unlockSmartButton());
@@ -729,10 +731,7 @@ $('chat-question-select').onmousedown = () => {
 $('chat-question-select').onchange = (e) => {
   const q = e.target.value;
   if (q) {
-    // 1. إيقاف الوقت
     finalizeQuestion();
-    
-    // 2. تفعيل الزرار عشان يبعت
     $('btn-send-question').disabled = false;
   } else {
     $('btn-send-question').disabled = true;
@@ -745,7 +744,7 @@ function startQuestion() {
     const game = snap.val();
     const round = game.currentRound;
     if (!round || round.phase === 'ended') return;
-    if (round.questionActive) return; // لو شغال متعملهوش تاني
+    if (round.questionActive) return;
 
     const duration = round.questionTime || 10;
     const startAt = Date.now();
@@ -793,14 +792,12 @@ $('btn-send-question').onclick = () => {
   const players = game.players || {};
   const detectiveName = players[round.detective]?.name || 'Visitor';
 
-  // تحديث الواجهة
   $('chat-question-select').disabled = true;
   $('btn-send-question').disabled = true;
   $('btn-send-question').classList.add('hidden');
   $('btn-send-answer').classList.remove('hidden');
   $('btn-send-answer').disabled = false;
 
-  // إرسال السؤال للشات
   gameRef.child('chat').transaction(chat => {
     if (!chat) chat = [];
     chat.push({
@@ -856,6 +853,54 @@ $('btn-send-answer').onclick = () => {
     showToast('📤 Answer sent!', 'success', 'success');
   });
 };
+
+// دالة فحص البوت
+function checkBotGuess(game) {
+  const round = game.currentRound;
+  if (!round || round.phase === 'ended' || round.detective !== 'bot_player') {
+    return;
+  }
+  if (round.attempts > 0) return;
+
+  const questionsAsked = round.questionsAsked || 0;
+  
+  if (questionsAsked >= 2 && !botGuessTimeout) {
+    botGuessTimeout = setTimeout(() => {
+      botGuessTimeout = null;
+      
+      gameRef.once('value').then(snap => {
+        const currentGame = snap.val();
+        const currentRound = currentGame?.currentRound;
+        if (!currentRound || currentRound.phase === 'ended' || currentRound.detective !== 'bot_player' || currentRound.attempts > 0) return;
+
+        const randomCity = Math.floor(Math.random() * 6) + 1;
+        const attempts = (currentRound.attempts || 0) + 1;
+        
+        gameRef.child('currentRound/attempts').set(attempts);
+        gameRef.child('currentRound/marks/' + randomCity).set('check');
+
+        gameRef.child('chat').transaction(chat => {
+          if (!chat) chat = [];
+          chat.push({
+            type: 'question',
+            text: `I think the secret city is City ${randomCity}!`,
+            authorName: '🤖 Bot',
+            timestamp: Date.now()
+          });
+          return chat;
+        });
+
+        if (randomCity === currentRound.secretRoom) {
+          endPhase(currentGame, currentRound, `🤖 Bot guessed correctly! It was City ${randomCity}.`);
+        } else if (attempts >= 2) {
+          endPhase(currentGame, currentRound, `🤖 Bot guessed wrong twice. The city was City ${currentRound.secretRoom}.`);
+        } else {
+          showToast('🤖 Bot guessed wrong! One attempt left.', 'error', 'error');
+        }
+      });
+    }, 1000);
+  }
+}
 
 // ============================================================
 // STUDENT
@@ -1112,6 +1157,8 @@ $('btn-confirm-guess').onclick = () => {
 };
 
 function endPhase(game, round, message) {
+  if (botGuessTimeout) { clearTimeout(botGuessTimeout); botGuessTimeout = null; }
+  
   const phaseNum = round.phaseNum || 1;
   if (phaseNum === 1) {
     const newSecret = Math.floor(Math.random() * 6) + 1;
@@ -1155,7 +1202,6 @@ function endPhase(game, round, message) {
 }
 
 function saveScore(game, playerId, questions, attempts, totalTime, isCorrect) {
-  // لو اللي بيجاوب هو البوت، متسجلش نقاطه
   if (playerId === 'bot_player') return; 
 
   const scores = game.scores || {};
@@ -1172,6 +1218,7 @@ function saveScore(game, playerId, questions, attempts, totalTime, isCorrect) {
   };
   gameRef.child('scores').set(scores);
 }
+
 function showStudentResult(success, text) {
   $('student-result').classList.remove('hidden');
   $('result-title').textContent = success ? '✅' : '❌';
@@ -1213,11 +1260,10 @@ function openLightbox(src) {
   $('lightbox-img').src = src;
   $('lightbox').classList.remove('hidden');
 }
-
-// إغلاق الصورة المكبرة عند الضغط في أي مكان في الشاشة
 $('lightbox').onclick = () => {
   $('lightbox').classList.add('hidden');
 };
+
 // ============================================================
 // LEADERBOARD
 // ============================================================
@@ -1230,7 +1276,6 @@ function renderLeaderboard(game, tbodyId) {
   const players = game.players || {};
   const playerData = {};
   Object.keys(players).forEach(id => {
-    // استبعاد البوت من الترتيب
     if (id === 'bot_player') return; 
     
     playerData[id] = {
@@ -1245,7 +1290,7 @@ function renderLeaderboard(game, tbodyId) {
   });
 
   scores.forEach(s => {
-    if (s.playerId === 'bot_player') return; // استبعاد نقاط البوت
+    if (s.playerId === 'bot_player') return; 
     if (!playerData[s.playerId]) {
       playerData[s.playerId] = {
         id: s.playerId,

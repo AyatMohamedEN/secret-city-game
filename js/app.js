@@ -576,15 +576,24 @@ function startNewRound() {
     const playersArr = game.players
       ? Object.entries(game.players).map(([id, p]) => ({ id, ...p }))
       : [];
+    
+    // فلترة اللاعبين اللي لسه ما لعبوش الدورين
     const available = playersArr.filter(p => !(p.playedDetective && p.playedKeeper));
-    if (available.length < 2) {
-      alert('Need at least 2 players who haven\'t played both roles yet');
+    let shuffled = available.sort(() => Math.random() - 0.5);
+    
+    // لو العدد فردي، هنضيف البوت عشان يكمل
+    let p1 = shuffled[0];
+    let p2 = shuffled[1];
+    
+    if (available.length === 1) {
+      p1 = shuffled[0];
+      p2 = { id: 'bot_player', name: '🤖 Bot', playedDetective: false, playedKeeper: false };
+    } else if (available.length === 0) {
+      alert('All students have played both roles!');
       unlockSmartButton();
       return;
     }
-    const shuffled = available.sort(() => Math.random() - 0.5);
-    const p1 = shuffled[0];
-    const p2 = shuffled[1];
+
     let detective, keeper;
     if (p1.playedDetective && !p1.playedKeeper) { detective = p2; keeper = p1; }
     else if (p2.playedDetective && !p2.playedKeeper) { detective = p1; keeper = p2; }
@@ -614,6 +623,15 @@ function startNewRound() {
     gameRef.child('roundNumber').set(roundNum);
     gameRef.child('players/' + detective.id + '/playedDetective').set(true);
     gameRef.child('players/' + keeper.id + '/playedKeeper').set(true);
+    
+    // لو البوت هو اللي بيلعب، نضيفه في قاعدة البيانات عشان يظهر في الشات
+    if (detective.id === 'bot_player') {
+      gameRef.child('players/bot_player').set({ id: 'bot_player', name: '🤖 Bot', playedDetective: true, playedKeeper: false });
+    }
+    if (keeper.id === 'bot_player') {
+      gameRef.child('players/bot_player').set({ id: 'bot_player', name: '🤖 Bot', playedDetective: false, playedKeeper: true });
+    }
+
     gameRef.child('chat').set([]);
     lastMarksHash = '';
     lastChatHash = '';
@@ -1137,6 +1155,9 @@ function endPhase(game, round, message) {
 }
 
 function saveScore(game, playerId, questions, attempts, totalTime, isCorrect) {
+  // لو اللي بيجاوب هو البوت، متسجلش نقاطه
+  if (playerId === 'bot_player') return; 
+
   const scores = game.scores || {};
   const phaseNum = game.currentRound?.phaseNum || 1;
   const key = playerId + '_round' + (game.roundNumber || 0) + '_phase' + phaseNum;
@@ -1151,7 +1172,6 @@ function saveScore(game, playerId, questions, attempts, totalTime, isCorrect) {
   };
   gameRef.child('scores').set(scores);
 }
-
 function showStudentResult(success, text) {
   $('student-result').classList.remove('hidden');
   $('result-title').textContent = success ? '✅' : '❌';
@@ -1210,6 +1230,9 @@ function renderLeaderboard(game, tbodyId) {
   const players = game.players || {};
   const playerData = {};
   Object.keys(players).forEach(id => {
+    // استبعاد البوت من الترتيب
+    if (id === 'bot_player') return; 
+    
     playerData[id] = {
       id,
       name: players[id].name || id,
@@ -1222,6 +1245,7 @@ function renderLeaderboard(game, tbodyId) {
   });
 
   scores.forEach(s => {
+    if (s.playerId === 'bot_player') return; // استبعاد نقاط البوت
     if (!playerData[s.playerId]) {
       playerData[s.playerId] = {
         id: s.playerId,
